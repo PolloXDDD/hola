@@ -30,8 +30,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker pull raetro/quartus:23.1
-          docker run --rm --network none -v "$PWD/build:/build" -w /build --entrypoint /bin/bash raetro/quartus:23.1 -c 'quartus_sh --flow compile lane'
+          image=""
+          for candidate in raetro/quartus:21.1 ghcr.io/raetro/quartus:21.1 raetro/quartus:17.1 ghcr.io/raetro/quartus:17.1; do
+            if docker manifest inspect "$candidate" >/dev/null 2>&1 && docker pull "$candidate"; then
+              image="$candidate"
+              break
+            fi
+          done
+          test -n "$image" || { echo "::error::No supported Quartus image available"; exit 1; }
+          echo "Selected compiler image: $image"
+          docker run --rm --network none -v "$PWD/build:/build" -w /build --entrypoint /bin/bash "$image" -c 'quartus_sh --version && quartus_sh --flow compile lane'
           test -s build/output_files/lane.sof
       - name: Upload build reports
         if: always()
