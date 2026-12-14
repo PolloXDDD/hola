@@ -1,0 +1,52 @@
+name: Build Cyclone V diagnostic
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lane.v'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare official board constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone https://github.com/Marco-Winzker/FPGA-Vision.git reference
+          git -C reference checkout --detach 9677c5dea4c8b76514f2da8c9856205032259c01
+          mkdir -p build
+          cp lane.v build/lane.v
+          cp reference/FPGA-Design/lane_default_Cyclone_V.qsf build/lane.qsf
+          cp reference/FPGA-Design/lane.sdc build/lane.sdc
+          printf 'PROJECT_REVISION = "lane"\n' > build/lane.qpf
+          printf '\nset_global_assignment -name VERILOG_FILE lane.v\nset_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"\n' >> build/lane.qsf
+      - name: Compile with Quartus Lite
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull raetro/quartus:23.1
+          docker run --rm --network none -v "$PWD/build:/build" -w /build --entrypoint /bin/bash raetro/quartus:23.1 -c 'quartus_sh --flow compile lane'
+          test -s build/output_files/lane.sof
+      - name: Upload build reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quartus-reports
+          path: |
+            build/output_files/*.rpt
+            build/output_files/*.summary
+            build/lane.qsf
+            build/lane.sdc
+          if-no-files-found: warn
+      - name: Upload unvalidated candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: omega-infinity-candidate
+          path: build/output_files/lane.sof
+          if-no-files-found: error
